@@ -7,6 +7,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Agent integration** docs: how to make agents run `owl ls` before managing a
+  dev server — a persistent line in `CLAUDE.md` / `AGENTS.md`, or an on-demand
+  `/owl` slash command for Claude Code.
+
 ### Changed
 - **`owl ls` now emits JSON** instead of the terse markdown list. The markdown
   rows were positional and unlabeled, which forced agents to guess each column;

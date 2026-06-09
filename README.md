@@ -78,10 +78,14 @@ added as `{…,"status":"down"}` entries and the `idle` count is dropped.
 
 ### Letting agents use it
 
-Add a line to your agent instructions (e.g. `CLAUDE.md` / `AGENTS.md`):
+The point of `owl ls` is for agents to call it before they touch a port. Wire it
+in persistently — a line in your agent instructions (`CLAUDE.md` / `AGENTS.md`):
 
 > Before starting a dev server, run `owl ls` to see which ports are already taken,
 > and pick a free one.
+
+— or, in Claude Code, on demand via a `/owl` slash command
+(`~/.claude/commands/owl.md`) that injects that same reminder into a session.
 
 ## How it works
 
