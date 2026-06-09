@@ -87,6 +87,10 @@ in persistently — a line in your agent instructions (`CLAUDE.md` / `AGENTS.md`
 — or, in Claude Code, on demand via a `/owl` slash command
 (`~/.claude/commands/owl.md`) that injects that same reminder into a session.
 
+Either way, make clear `owl` is **monitor-only**: it reports what's running but
+never starts a server, so the agent picks a free port and launches it with its
+own command (`owl ls` is the only non-interactive subcommand).
+
 ## How it works
 
 One scan joins two sources:

@@ -10,7 +10,10 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ### Added
 - **Agent integration** docs: how to make agents run `owl ls` before managing a
   dev server — a persistent line in `CLAUDE.md` / `AGENTS.md`, or an on-demand
-  `/owl` slash command for Claude Code.
+  `/owl` slash command for Claude Code. Both state that `owl` is **monitor-only**
+  (it never starts / restarts / kills servers, and only `owl ls` runs
+  non-interactively) so agents stop probing for nonexistent `owl up` / `start` /
+  `run` subcommands or launching the TUI in a headless job.
 
 ### Changed
 - **`owl ls` now emits JSON** instead of the terse markdown list. The markdown
