@@ -1,0 +1,10 @@
+# Build output
+/owl
+/dist/
+
+# Go
+*.test
+*.out
+
+# OS
+.DS_Store
