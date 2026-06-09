@@ -7,6 +7,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **`owl ls` now emits JSON** instead of the terse markdown list. The markdown
+  rows were positional and unlabeled, which forced agents to guess each column;
+  JSON names every field. It also adds the previously missing `worktree` and
+  `uptime` fields, and is laid out one server object per line to stay readable
+  and token-light. `status` is `healthy` / `starting` / `down`, or `error` with
+  the HTTP `code` for a 5xx; `-a` lists idle worktrees as `down` entries.
+- The uptime humanizer (`45s`, `1h12m`, `3d4h`) moved into the `scan` package so
+  the TUI and `owl ls` render uptime identically.
+
 ## [0.1.0] — 2026-06-09
 
 ### Added

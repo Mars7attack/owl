@@ -2,7 +2,7 @@
 // repository.
 //
 //	owl       live TUI dashboard
-//	owl ls    one-shot markdown snapshot for AI agents / scripts
+//	owl ls    one-shot JSON snapshot for AI agents / scripts
 package main
 
 import (
@@ -21,7 +21,7 @@ const usage = `owl — monitor dev servers across your git worktrees
 
 Usage:
   owl              live TUI dashboard (auto-refreshes)
-  owl ls           print a one-shot markdown snapshot (for agents / scripts)
+  owl ls           print a one-shot JSON snapshot (for agents / scripts)
 
 Flags:
   -C <path>        repository directory to inspect (default: current directory)
@@ -61,7 +61,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "owl:", err)
 			os.Exit(1)
 		}
-		fmt.Print(render.Markdown(res, *all))
+		fmt.Print(render.JSON(res, *all))
 	default:
 		if err := tui.Run(scanner, *repoDir, *interval); err != nil {
 			fmt.Fprintln(os.Stderr, "owl:", err)

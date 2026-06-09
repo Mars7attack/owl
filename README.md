@@ -49,26 +49,32 @@ owl -C ~/code/app   # point it at another repo
 
 TUI keys: `↑/↓` move · `o` open in browser · `c` copy URL · `k` kill (with confirm) · `r` refresh · `q` quit.
 
-For agents and scripts, a one-shot markdown snapshot (markdown, not JSON, to keep
-it token-cheap):
+For agents and scripts, a one-shot JSON snapshot — fields are named, so an agent
+reads the keys instead of guessing positional columns. One server object per
+line keeps it scannable and token-light:
 
 ```sh
 owl ls              # only running servers + a count of idle worktrees
 owl ls -a           # list every worktree, including idle ones
 ```
 
+```json
+{
+  "repo": "PygmalionV2",
+  "up": 3,
+  "idle": 28,
+  "servers": [
+    {"worktree":"qa-vc-590","branch":"fix/vc-590-ux-review","port":3000,"status":"healthy","uptime":"2h31m","command":"node"},
+    {"worktree":"qa-vc-590","branch":"fix/vc-590-ux-review","port":8000,"status":"healthy","uptime":"2h31m","command":"python3.12"},
+    {"worktree":"ia-navigation","branch":"refacto/ia-navigation","port":3002,"status":"healthy","uptime":"7m","command":"node","agent":"claude"}
+  ]
+}
 ```
-# PygmalionV2 dev servers (6 running)
 
-- fix/vc-590-role-naming :3000 healthy http://localhost:3000 (node)
-- fix/vc-590-role-naming :8000 healthy http://localhost:8000 (python3.12)
-- qa/vc-527 :3006 healthy http://localhost:3006 (node) claude
-
-_31 worktrees idle (no server) — `owl ls -a` to list_
-```
-
-(A server answering 5xx shows the code in place of `healthy`; the agent label
-`claude`/`codex` appears when a session is running in that worktree.)
+`status` is `healthy`, `starting`, or `down`, or `error` with the HTTP `code`
+for a 5xx. `agent` (`claude` / `codex`) appears only when a session is running
+in that worktree. Zero-valued fields are omitted. With `-a`, idle worktrees are
+added as `{…,"status":"down"}` entries and the `idle` count is dropped.
 
 ### Letting agents use it
 
@@ -113,7 +119,7 @@ One core, two façades, no daemon:
 
 ```
 internal/scan     the scan: lsof ports + git worktrees + ps (uptime, agents), joined; HTTP health (the tested core)
-internal/render   the `owl ls` markdown output
+internal/render   the `owl ls` JSON output
 internal/tui      the live dashboard (Bubble Tea)
 cmd/owl           flag parsing + dispatch
 ```

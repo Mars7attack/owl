@@ -48,6 +48,34 @@ func (PsUptimeResolver) Uptimes(pids []int) (map[int]time.Duration, error) {
 	return res, nil
 }
 
+// HumanizeUptime renders a duration compactly: "45s", "12m", "1h12m", "3d4h".
+// It is shared by the TUI rows and the `owl ls` JSON so both speak the same
+// uptime dialect. A non-positive duration (unknown / down) renders as "".
+func HumanizeUptime(d time.Duration) string {
+	if d <= 0 {
+		return ""
+	}
+	s := int(d.Seconds())
+	switch {
+	case s < 60:
+		return fmt.Sprintf("%ds", s)
+	case s < 3600:
+		return fmt.Sprintf("%dm", s/60)
+	case s < 86400:
+		h, m := s/3600, (s%3600)/60
+		if m == 0 {
+			return fmt.Sprintf("%dh", h)
+		}
+		return fmt.Sprintf("%dh%dm", h, m)
+	default:
+		dd, h := s/86400, (s%86400)/3600
+		if h == 0 {
+			return fmt.Sprintf("%dd", dd)
+		}
+		return fmt.Sprintf("%dd%dh", dd, h)
+	}
+}
+
 // parseEtime parses the `ps` elapsed-time format: "ss", "mm:ss", "hh:mm:ss",
 // or "dd-hh:mm:ss".
 func parseEtime(s string) time.Duration {

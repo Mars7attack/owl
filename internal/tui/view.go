@@ -124,7 +124,7 @@ func (m model) rows(vis []scan.Server) string {
 		body := statusCell(s) + "  " +
 			wtStyle.Render(pad(truncate(wt, wW), wW)) + " " +
 			branchStyle.Render(pad(truncate(br, bW), bW)) + " " +
-			uptimeStyle.Render(pad(humanizeUptime(s.Uptime), 6)) + " " +
+			uptimeStyle.Render(pad(uptimeText(s.Uptime), 6)) + " " +
 			portStyle.Render(pad(fmt.Sprintf(":%d", s.Port), 6)) + " " +
 			urlStyle.Render(pad(truncate(shortURL(s.URL), urlWidth), urlWidth)) + " " +
 			agentTag(s.Agent)
@@ -283,30 +283,13 @@ func shortURL(url string) string {
 	return url
 }
 
-// humanizeUptime renders a duration compactly: "45s", "12m", "1h12m", "3d4h".
-func humanizeUptime(d time.Duration) string {
-	if d <= 0 {
-		return "—"
+// uptimeText is the row's uptime cell: the shared humanized form, or a dash
+// when it is unknown (so the column never goes blank in the dashboard).
+func uptimeText(d time.Duration) string {
+	if h := scan.HumanizeUptime(d); h != "" {
+		return h
 	}
-	s := int(d.Seconds())
-	switch {
-	case s < 60:
-		return fmt.Sprintf("%ds", s)
-	case s < 3600:
-		return fmt.Sprintf("%dm", s/60)
-	case s < 86400:
-		h, mm := s/3600, (s%3600)/60
-		if mm == 0 {
-			return fmt.Sprintf("%dh", h)
-		}
-		return fmt.Sprintf("%dh%dm", h, mm)
-	default:
-		dd, h := s/86400, (s%86400)/3600
-		if h == 0 {
-			return fmt.Sprintf("%dd", dd)
-		}
-		return fmt.Sprintf("%dd%dh", dd, h)
-	}
+	return "—"
 }
 
 func truncate(s string, w int) string {
