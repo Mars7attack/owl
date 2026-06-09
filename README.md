@@ -7,13 +7,18 @@ git worktree, each spinning up its own dev server — it gets hard to track who 
 listening on what. `owl` answers that, for you and for the agents.
 
 ```
-🦉 PygmalionV2  ·  6 up  ·  31 idle  ·  updated 14:21:09
-
-  STATUS      WORKTREE   BRANCH                  UPTIME  PORT   URL                     AGENT
-▸ ● healthy   qa-vc-590  fix/vc-590-role-naming  1h12m   :3000  http://localhost:3000   claude
-  ◐ starting                                     1h12m   :8000  http://localhost:8000   claude
-  ● healthy   qa-vc-527  qa/vc-527               2h03m   :3006  http://localhost:3006   codex
+◆ OWL · PygmalionV2    5 UP  1 START  1 ERR  ◌ 27 idle                14:21:09
+──────────────────────────────────────────────────────────────────────────────
+  STATUS       WORKTREE   BRANCH            UPTIME PORT   URL              AGENT
+▌ ● healthy    qa-vc-590  fix/vc-590-ux-r…  1h54m  :3000  localhost:3000   ✦ claude
+▏  ▲ 500 ERR   checkout   fix/pay           3m     :5173  localhost:5173   ✦ codex
+▏ ◐ starting   api        feat/api          45s    :8000  localhost:8000
 ```
+
+A "cockpit" board: a summary chip bar, then dense rows. Status is calm by
+default (a colored dot + word) and only a **5xx** keeps a red pill that screams;
+pink carries the chrome (brand, worktrees, ports, agent tags); a cyan bar marks
+the selection.
 
 The dashboard lists **only worktrees with a running server**; idle ones are
 summarized as a count (`31 idle`). Use `owl ls -a` when you want the full list.

@@ -1,8 +1,12 @@
 // Package tui renders the live dev-server dashboard — the `owl` command with no
 // arguments. It runs the same scan as `owl ls` on a refresh loop and draws a
-// table you keep in the corner of your screen. It is observation-first: the
-// only state-changing action is killing the selected server (with a
-// confirmation); it never launches or assigns ports.
+// "cockpit / dense status board": a mission-control summary chip bar, then tight
+// scannable rows. Status is calm by default (a colored dot + word) with a modern
+// soft red pill for a 5xx; pink carries the chrome (brand, worktree, ports, agent
+// tag); a cyan gutter marks the selection.
+//
+// Observation-first: the only state-changing action is killing the selected
+// server (with a confirmation); it never launches or assigns ports.
 package tui
 
 import (
@@ -20,28 +24,61 @@ import (
 	"github.com/originlabs/owl/internal/scan"
 )
 
+// Column budgets. Widths are clamped so the board stays tidy even when a
+// worktree or branch name is long; the URL is rendered without its scheme to
+// claw back horizontal space for the dense layout.
 const (
 	worktreeMax = 16
 	branchMax   = 16
-	urlWidth    = 23
+	urlWidth    = 22
+	pillWidth   = 11 // inner width of the status cell / pill, incl. glyph + label
 )
 
+// Palette — vivid but disciplined. Status colors carry meaning (green up, amber
+// starting, red error); pink is the chrome accent that ties owl to the user's
+// terminal theme.
 var (
-	plain         = lipgloss.NewStyle()
-	titleStyle    = lipgloss.NewStyle().Bold(true)
-	dimStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
-	footerStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
-	accentStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("213")).Bold(true)
-	agentStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("75")) // soft blue
-	errStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("203")).Bold(true)
-	healthyStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("42"))  // green
-	startingStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("214")) // amber
-	downStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("203")) // red
+	plain = lipgloss.NewStyle()
+
+	// Chrome.
+	brandStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("213")) // owl pink
+	repoStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("231"))
+	dimStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("244"))
+	faintStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("240"))
+	ruleStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("238"))
+	clockStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("117"))
+	errMsgStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("203"))
+	flashStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("213"))
+
+	// Row content.
+	headerStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Bold(true)
+	wtStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("213"))            // pink (ports are bold pink for hierarchy)
+	branchStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("147"))            // soft violet
+	portStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("213")).Bold(true) // pink — the value you scan for most
+	urlStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("110"))
+	uptimeStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("108"))
+
+	// Per-status accent colors, used for the chip text, the dot+word status, and
+	// the row gutter.
+	healthyColor  = lipgloss.Color("42")  // green
+	startingColor = lipgloss.Color("214") // amber
+	errorColor    = lipgloss.Color("203") // red
+	idleColor     = lipgloss.Color("240") // grey
+
+	// Muted dark fills for the modern "soft" chips/pills — bright text on a dark
+	// tint, softer and more contemporary than full-saturation inverse blocks.
+	healthyBg  = lipgloss.Color("22") // dark green
+	startingBg = lipgloss.Color("58") // dark amber
+	errorBg    = lipgloss.Color("52") // dark red
+
+	// Selection accent — cyan, to stand apart from the pink chrome.
+	cursorBar = lipgloss.NewStyle().Foreground(lipgloss.Color("51")).Bold(true)
+	selBg     = lipgloss.NewStyle().Background(lipgloss.Color("236"))
 )
 
 // Run starts the dashboard and blocks until the user quits.
 func Run(scanner *scan.Scanner, repoDir string, interval time.Duration) error {
-	m := model{scanner: scanner, repoDir: repoDir, interval: interval}
+	m := newModel(scanner, repoDir, interval)
 	_, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 	return err
 }
@@ -61,8 +98,19 @@ type model struct {
 	updated     time.Time
 	scanning    bool
 	cursor      int
-	flash       string      // transient status message (copied / killed / cancelled)
+	width       int
+	flash       string      // transient status message (opened / copied / killed)
 	pendingKill *killTarget // set while awaiting kill confirmation
+}
+
+// newModel seeds sane defaults; width is filled in by the first WindowSizeMsg.
+func newModel(scanner *scan.Scanner, repoDir string, interval time.Duration) model {
+	return model{
+		scanner:  scanner,
+		repoDir:  repoDir,
+		interval: interval,
+		width:    100, // assume ~100 cols until the terminal tells us otherwise
+	}
 }
 
 type tickMsg time.Time
@@ -96,6 +144,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		return m.handleKey(msg.String())
+
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		return m, nil
 
 	case tickMsg:
 		m.scanning = true
@@ -158,7 +210,10 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 			m.cursor++
 		}
 	case "o", "enter":
-		return m, openSelectedCmd(vis, m.cursor)
+		if s, ok := selected(vis, m.cursor); ok && s.URL != "" {
+			m.flash = "opened " + s.URL
+			return m, openCmd(s.URL)
+		}
 	case "c":
 		if s, ok := selected(vis, m.cursor); ok && s.URL != "" {
 			if err := copyToClipboard(s.URL); err == nil {
@@ -178,98 +233,9 @@ func (m model) handleKey(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m model) View() string {
-	var b strings.Builder
-
-	vis := m.visible()
-	idle := len(m.result.Servers) - len(vis)
-
-	repo := m.result.Repo
-	if repo == "" {
-		repo = "—"
-	}
-	meta := fmt.Sprintf("  ·  %d up", len(vis))
-	if idle > 0 {
-		meta += fmt.Sprintf("  ·  %d idle", idle)
-	}
-	if !m.updated.IsZero() {
-		meta += "  ·  updated " + m.updated.Format("15:04:05")
-	}
-	if m.scanning {
-		meta += " ⟳"
-	}
-	b.WriteString(titleStyle.Render("🦉 "+repo) + dimStyle.Render(meta) + "\n")
-
-	if m.err != nil {
-		b.WriteString(errStyle.Render("error: "+m.err.Error()) + "\n")
-	}
-	b.WriteString("\n")
-
-	if m.updated.IsZero() && m.err == nil {
-		b.WriteString(dimStyle.Render("scanning…") + "\n")
-		return b.String()
-	}
-	if len(m.result.Servers) == 0 {
-		b.WriteString(dimStyle.Render("no worktrees found") + "\n")
-		return b.String()
-	}
-	if len(vis) == 0 {
-		b.WriteString(dimStyle.Render("no dev servers running") + "\n")
-		return b.String()
-	}
-
-	w, bw := worktreeBranchWidths(vis)
-
-	header := "  " +
-		plain.Width(11).Render("STATUS") + " " +
-		plain.Width(w).Render("WORKTREE") + " " +
-		plain.Width(bw).Render("BRANCH") + " " +
-		plain.Width(7).Render("UPTIME") + " " +
-		plain.Width(6).Render("PORT") + " " +
-		plain.Width(urlWidth).Render("URL") + " AGENT"
-	b.WriteString(dimStyle.Render(header) + "\n")
-
-	prevPath := ""
-	for i, s := range vis {
-		gutter := "  "
-		if i == m.cursor {
-			gutter = accentStyle.Render("▸") + " "
-		}
-
-		wt, br := s.Worktree, s.Branch
-		if s.Path == prevPath { // group extra servers under the same worktree
-			wt, br = "", ""
-		}
-		prevPath = s.Path
-
-		row := gutter +
-			statusCell(s) + " " +
-			plain.Width(w).Render(truncate(wt, w)) + " " +
-			plain.Width(bw).Render(truncate(br, bw)) + " " +
-			plain.Width(7).Render(humanizeUptime(s.Uptime)) + " " +
-			plain.Width(6).Render(fmt.Sprintf(":%d", s.Port)) + " " +
-			plain.Width(urlWidth).Render(truncate(s.URL, urlWidth)) + " " +
-			agentStyle.Render(s.Agent)
-		b.WriteString(row + "\n")
-	}
-
-	b.WriteString("\n")
-	if m.pendingKill != nil {
-		b.WriteString(errStyle.Render("kill "+m.pendingKill.desc+" ?") +
-			dimStyle.Render("   [y] confirm    [any other key] cancel") + "\n")
-	} else {
-		if m.flash != "" {
-			b.WriteString(accentStyle.Render(m.flash) + "\n")
-		}
-		foot := fmt.Sprintf("↑/↓ move · o open · c copy · k kill · r refresh · q quit · auto every %s", m.interval)
-		b.WriteString(footerStyle.Render(foot) + "\n")
-	}
-	return b.String()
-}
-
-// visible returns only worktrees with a running server (healthy/starting/non-2xx).
-// Idle/down worktrees are intentionally hidden from the dashboard — `owl` shows
-// what's up; use `owl ls -a` to see everything.
+// visible returns only worktrees with a running server (Port != 0). Idle/down
+// worktrees are summarized as a count rather than listed — the board shows
+// what's up.
 func (m model) visible() []scan.Server {
 	out := make([]scan.Server, 0, len(m.result.Servers))
 	for _, s := range m.result.Servers {
@@ -287,13 +253,9 @@ func selected(vis []scan.Server, cursor int) (scan.Server, bool) {
 	return vis[cursor], true
 }
 
-func openSelectedCmd(vis []scan.Server, cursor int) tea.Cmd {
-	s, ok := selected(vis, cursor)
-	if !ok || s.URL == "" {
-		return nil
-	}
+func openCmd(url string) tea.Cmd {
 	return func() tea.Msg {
-		_ = openURL(s.URL)
+		_ = openURL(url)
 		return nil
 	}
 }
@@ -302,73 +264,6 @@ func killCmd(pid int) tea.Cmd {
 	return func() tea.Msg {
 		return killResultMsg{pid: pid, err: killProcess(pid)}
 	}
-}
-
-func statusCell(s scan.Server) string {
-	switch s.Status {
-	case scan.StatusHealthy:
-		return healthyStyle.Width(11).Render("● healthy")
-	case scan.StatusStarting:
-		return startingStyle.Width(11).Render("◐ starting")
-	case scan.StatusResponded:
-		st := startingStyle
-		if s.Code >= 500 {
-			st = downStyle
-		}
-		return st.Width(11).Render(fmt.Sprintf("▲ %d", s.Code))
-	default:
-		return downStyle.Width(11).Render("✕ down")
-	}
-}
-
-func worktreeBranchWidths(servers []scan.Server) (w, bw int) {
-	w, bw = len("WORKTREE"), len("BRANCH")
-	for _, s := range servers {
-		if l := len([]rune(s.Worktree)); l > w {
-			w = l
-		}
-		if l := len([]rune(s.Branch)); l > bw {
-			bw = l
-		}
-	}
-	return min(w, worktreeMax), min(bw, branchMax)
-}
-
-// humanizeUptime renders a duration compactly: "45s", "12m", "1h12m", "3d4h".
-func humanizeUptime(d time.Duration) string {
-	if d <= 0 {
-		return ""
-	}
-	s := int(d.Seconds())
-	switch {
-	case s < 60:
-		return fmt.Sprintf("%ds", s)
-	case s < 3600:
-		return fmt.Sprintf("%dm", s/60)
-	case s < 86400:
-		h, m := s/3600, (s%3600)/60
-		if m == 0 {
-			return fmt.Sprintf("%dh", h)
-		}
-		return fmt.Sprintf("%dh%dm", h, m)
-	default:
-		dd, h := s/86400, (s%86400)/3600
-		if h == 0 {
-			return fmt.Sprintf("%dd", dd)
-		}
-		return fmt.Sprintf("%dd%dh", dd, h)
-	}
-}
-
-func truncate(s string, w int) string {
-	r := []rune(s)
-	if len(r) <= w {
-		return s
-	}
-	if w <= 1 {
-		return string(r[:w])
-	}
-	return string(r[:w-1]) + "…"
 }
 
 func openURL(url string) error {

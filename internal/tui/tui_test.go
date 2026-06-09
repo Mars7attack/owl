@@ -8,59 +8,126 @@ import (
 	"github.com/originlabs/owl/internal/scan"
 )
 
-func populated() model {
-	return model{
-		interval: 10 * time.Second,
-		updated:  time.Unix(0, 0),
-		result: scan.Result{
-			Repo: "myapp",
-			Servers: []scan.Server{
-				{Worktree: "myapp", Path: "/r", Branch: "main", Port: 3000, PID: 111, Command: "node", Status: scan.StatusHealthy, Code: 200, URL: "http://localhost:3000", Uptime: 75 * time.Minute, Agent: "claude"},
-				{Worktree: "myapp", Path: "/r", Branch: "main", Port: 8000, PID: 222, Command: "python", Status: scan.StatusStarting, URL: "http://localhost:8000", Uptime: 75 * time.Minute},
-				{Worktree: "old", Path: "/r/.wt/old", Branch: "refactor", Status: scan.StatusDown},
+// seededModel builds a model with a fixed snapshot, bypassing the real Scanner
+// so View() can be exercised without any processes or git repo.
+func seededModel() model {
+	m := newModel(nil, "/tmp/repo", 2*time.Second)
+	m.width = 100
+	m.updated = time.Unix(1_700_000_000, 0)
+	m.result = scan.Result{
+		Repo: "purple_owl",
+		Servers: []scan.Server{
+			{
+				Worktree: "main", Path: "/r/main", Branch: "main",
+				Port: 3000, PID: 111, Command: "node",
+				Status: scan.StatusHealthy, Code: 200,
+				URL: "http://localhost:3000", Uptime: 72 * time.Minute, Agent: "claude",
+			},
+			{
+				Worktree: "checkout", Path: "/r/checkout", Branch: "fix/pay",
+				Port: 5173, PID: 222, Command: "node",
+				Status: scan.StatusResponded, Code: 500,
+				URL: "http://localhost:5173", Uptime: 3 * time.Minute, Agent: "codex",
+			},
+			{
+				Worktree: "api", Path: "/r/api", Branch: "feat/api",
+				Port: 8000, PID: 333, Command: "python3",
+				Status: scan.StatusStarting, Code: 0,
+				URL: "http://localhost:8000", Uptime: 45 * time.Second,
+			},
+			// Idle/down worktree — should be summarized as a count, not listed.
+			{
+				Worktree: "stale", Path: "/r/stale", Branch: "old/thing",
+				Port: 0, Status: scan.StatusDown,
 			},
 		},
 	}
+	return m
 }
 
-func TestViewRenders(t *testing.T) {
-	out := populated().View()
-	for _, want := range []string{"myapp", ":3000", ":8000", "healthy", "starting", "http://localhost:3000", "claude", "1h15m"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("View() missing %q\n%s", want, out)
+func TestViewRendersServers(t *testing.T) {
+	m := seededModel()
+
+	var out string
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("View() panicked: %v", r)
+			}
+		}()
+		out = m.View()
+	}()
+
+	wants := []string{
+		"OWL",
+		"purple_owl",
+		"UP",             // chip bar count
+		"ERR",            // 5xx error chip + pill
+		"idle",           // idle worktree summarized
+		"main",           // worktree
+		"fix/pay",        // branch
+		"500",            // the 5xx code is shown
+		"starting",       // calm starting status
+		"healthy",        // calm healthy status
+		":3000",          // port
+		"localhost:5173", // url (scheme stripped)
+		"claude",         // agent tag
+		"codex",          // agent tag
+		"1h12m",          // humanized uptime
+		"45s",            // humanized uptime
+		"kill",           // footer hint
+		"quit",           // footer hint
+	}
+	for _, w := range wants {
+		if !strings.Contains(out, w) {
+			t.Errorf("View() output missing %q\n---\n%s", w, out)
 		}
 	}
+
+	if strings.Contains(out, "old/thing") {
+		t.Errorf("idle worktree should be summarized, not listed:\n%s", out)
+	}
+
 	t.Logf("\n%s", out) // visible with `go test -v`
 }
 
-func TestViewHidesIdleWorktrees(t *testing.T) {
-	out := populated().View()
-	if strings.Contains(out, "refactor") {
-		t.Errorf("down worktrees should not be shown in the dashboard:\n%s", out)
+func TestViewSelectionMoves(t *testing.T) {
+	m := seededModel()
+	if got := len(m.visible()); got != 3 {
+		t.Fatalf("expected 3 visible servers, got %d", got)
 	}
-	if !strings.Contains(out, "1 idle") {
-		t.Errorf("idle worktrees should be summarized as a count:\n%s", out)
+
+	m2, _ := m.handleKey("down")
+	m3, _ := m2.(model).handleKey("down")
+	mm := m3.(model)
+	if mm.cursor != 2 {
+		t.Errorf("cursor = %d, want 2", mm.cursor)
+	}
+	m4, _ := mm.handleKey("down") // past the end clamps
+	if c := m4.(model).cursor; c != 2 {
+		t.Errorf("cursor past end = %d, want 2", c)
 	}
 }
 
-func TestViewGroupsSameWorktree(t *testing.T) {
-	out := populated().View()
-	if n := strings.Count(out, "main"); n != 1 {
-		t.Errorf("the worktree/branch should be printed once for its two servers, saw %d", n)
-	}
-}
+func TestViewEmptyAndQuit(t *testing.T) {
+	m := newModel(nil, "/tmp/repo", time.Second)
+	m.width = 100
+	m.updated = time.Unix(1_700_000_000, 0)
 
-func TestViewLoadingAndEmpty(t *testing.T) {
-	if out := (model{}).View(); !strings.Contains(out, "scanning") {
-		t.Errorf("initial view should show scanning, got:\n%s", out)
+	if out := m.View(); !strings.Contains(out, "no worktrees found") {
+		t.Errorf("empty View() should note no worktrees:\n%s", out)
 	}
-	if out := (model{updated: time.Unix(0, 0)}).View(); !strings.Contains(out, "no worktrees found") {
-		t.Errorf("empty view should say no worktrees, got:\n%s", out)
+
+	if _, cmd := m.handleKey("q"); cmd == nil {
+		t.Errorf("q should return a quit command")
+	}
+	if _, cmd := m.handleKey("ctrl+c"); cmd == nil {
+		t.Errorf("ctrl+c should return a quit command")
 	}
 }
 
 func TestKillConfirmFlow(t *testing.T) {
-	m := populated() // cursor 0 = the :3000 node, PID 111
+	m := seededModel() // cursor 0 = main, PID 111
 
 	armed, _ := m.handleKey("k")
 	mm := armed.(model)
@@ -79,8 +146,7 @@ func TestKillConfirmFlow(t *testing.T) {
 	}
 
 	// y confirms and returns a (kill) command — not executed here.
-	_, cmd := mm.handleKey("y")
-	if cmd == nil {
+	if _, cmd := mm.handleKey("y"); cmd == nil {
 		t.Errorf("y should return a kill command")
 	}
 }
