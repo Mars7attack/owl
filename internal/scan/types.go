@@ -8,13 +8,18 @@
 // worktree whose server has crashed still shows up as "down".
 package scan
 
+import "time"
+
 // Status is the health of a worktree's dev server.
 type Status string
 
 const (
-	// StatusHealthy means the server responded to an HTTP request (any status
-	// code — the server is alive and serving).
+	// StatusHealthy means the server answered with a status below 500 — it is
+	// reachable and serving (redirects and 404s on "/" are normal and count).
 	StatusHealthy Status = "healthy"
+	// StatusResponded means the server answered with a 5xx server error (the
+	// code is carried in Server.Code) — up, but genuinely broken.
+	StatusResponded Status = "responded"
 	// StatusStarting means a process is listening on the port but it did not
 	// answer HTTP yet — typically Vite/Next still compiling, or a non-HTTP
 	// server.
@@ -28,14 +33,17 @@ const (
 // down). A single worktree can produce several Server rows (e.g. a frontend on
 // :3000 and a backend on :8000).
 type Server struct {
-	Worktree string // display name (basename of the worktree directory)
-	Path     string // absolute worktree path
-	Branch   string // e.g. "main", "fix/login", "(detached a1b2c3d)"
-	Port     int    // 0 when down
-	PID      int    // 0 when down
-	Command  string // listening process name (node, python3.1, …); "" when down
-	Status   Status
-	URL      string // http://localhost:<port>; "" when down
+	Worktree string        // display name (basename of the worktree directory)
+	Path     string        // absolute worktree path
+	Branch   string        // e.g. "main", "fix/login", "(detached a1b2c3d)"
+	Port     int           // 0 when down
+	PID      int           // 0 when down
+	Command  string        // listening process name (node, python3.1, …); "" when down
+	Status   Status        //
+	Code     int           // HTTP status code; 0 when down or no HTTP response
+	URL      string        // http://localhost:<port>; "" when down
+	Uptime   time.Duration // how long the process has been running; 0 if unknown/down
+	Agent    string        // coding agent active in this worktree: "claude", "codex", or ""
 }
 
 // Listener is a process listening on a local TCP port.
@@ -68,8 +76,28 @@ type WorktreeLister interface {
 	Worktrees(repoDir string) ([]Worktree, error)
 }
 
-// HealthChecker probes a server URL and reports StatusHealthy or
-// StatusStarting. It is only ever called for ports that are already listening.
+// HealthChecker probes a server URL and reports its status plus the HTTP code
+// it answered with (0 if it did not answer). It is only ever called for ports
+// that are already listening.
 type HealthChecker interface {
-	Check(url string) Status
+	Check(url string) (Status, int)
+}
+
+// UptimeResolver maps process IDs to how long they have been running.
+// Best-effort: a missing PID just leaves the uptime unknown.
+type UptimeResolver interface {
+	Uptimes(pids []int) (map[int]time.Duration, error)
+}
+
+// AgentProc is a running coding-agent process (Claude Code or Codex).
+type AgentProc struct {
+	PID   int
+	Label string // "claude" or "codex"
+}
+
+// AgentLister discovers running coding-agent processes. Their working
+// directories are resolved separately (via CwdResolver) and matched to
+// worktrees, so this only needs to identify the processes.
+type AgentLister interface {
+	Agents() ([]AgentProc, error)
 }

@@ -5,11 +5,12 @@ import (
 	"time"
 )
 
-// HTTPChecker reports a server as healthy if it answers an HTTP request at all
-// (any status code) and starting otherwise. It is only called for ports that
-// are already listening, so "starting" means the port is bound but HTTP is not
-// being served yet — the classic Vite/Next "still compiling" state, or a
-// non-HTTP server.
+// HTTPChecker probes a server with a GET. Any response below 500 is healthy
+// (the server is reachable and serving — redirects and 404s on "/" are normal);
+// a 5xx response is StatusResponded, carrying the code so a genuinely broken
+// server stands out; no response is starting (port bound but HTTP not served
+// yet — Vite/Next compiling, or a non-HTTP server). It is only called for ports
+// that are already listening.
 type HTTPChecker struct {
 	Client *http.Client
 }
@@ -27,11 +28,15 @@ func DefaultHealthChecker() HTTPChecker {
 	}
 }
 
-func (h HTTPChecker) Check(url string) Status {
+func (h HTTPChecker) Check(url string) (Status, int) {
 	resp, err := h.Client.Get(url)
 	if err != nil {
-		return StatusStarting
+		return StatusStarting, 0
 	}
+	code := resp.StatusCode
 	resp.Body.Close()
-	return StatusHealthy
+	if code >= 500 {
+		return StatusResponded, code
+	}
+	return StatusHealthy, code
 }

@@ -3,6 +3,7 @@ package scan
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestParseWorktrees(t *testing.T) {
@@ -45,6 +46,63 @@ func TestParsePort(t *testing.T) {
 		if got := parsePort(in); got != want {
 			t.Errorf("parsePort(%q) = %d, want %d", in, got, want)
 		}
+	}
+}
+
+func TestParseEtime(t *testing.T) {
+	cases := map[string]time.Duration{
+		"07":         7 * time.Second,
+		"12:07":      12*time.Minute + 7*time.Second,
+		"01:12:07":   time.Hour + 12*time.Minute + 7*time.Second,
+		"2-03:04:05": 2*24*time.Hour + 3*time.Hour + 4*time.Minute + 5*time.Second,
+	}
+	for in, want := range cases {
+		if got := parseEtime(in); got != want {
+			t.Errorf("parseEtime(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+func TestDetectAgent(t *testing.T) {
+	cases := map[string]string{
+		"claude":                     "claude",
+		"/Users/x/.local/bin/claude": "claude",
+		"/Users/x/.local/share/claude/versions/2.1.169": "claude",
+		"codex":                "codex",
+		"/opt/codex/bin/codex": "codex",
+		"/r/.claude/worktrees/a/backend/.venv/bin/python3": "", // path contains "claude" but the binary is python
+		"node": "",
+	}
+	for in, want := range cases {
+		if got := detectAgent(in); got != want {
+			t.Errorf("detectAgent(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestParseAgents(t *testing.T) {
+	in := "  17099 claude\n" +
+		" 55029 /Users/x/.claude/worktrees/a/backend/.venv/bin/python3\n" +
+		" 18580 /Users/x/.local/share/claude/versions/2.1.169\n" +
+		"   900 node\n"
+	got := parseAgents(in)
+	want := []AgentProc{{PID: 17099, Label: "claude"}, {PID: 18580, Label: "claude"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("parseAgents:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestAssignAgents(t *testing.T) {
+	wts := []Worktree{{Path: "/r", Branch: "main"}, {Path: "/r/.wt/a", Branch: "feat"}}
+	procs := []AgentProc{{PID: 1, Label: "claude"}, {PID: 2, Label: "codex"}}
+	cwds := map[int]string{1: "/r", 2: "/r/.wt/a/frontend"} // pid 2 nested → longest-prefix /r/.wt/a
+
+	got := assignAgents(wts, procs, cwds)
+	if got["/r"] != "claude" {
+		t.Errorf("/r should be claude, got %q", got["/r"])
+	}
+	if got["/r/.wt/a"] != "codex" {
+		t.Errorf("/r/.wt/a should be codex (nested match), got %q", got["/r/.wt/a"])
 	}
 }
 

@@ -11,8 +11,8 @@ func sample() scan.Result {
 	return scan.Result{
 		Repo: "myapp",
 		Servers: []scan.Server{
-			{Worktree: "myapp", Branch: "main", Port: 3000, Command: "node", Status: scan.StatusHealthy, URL: "http://localhost:3000"},
-			{Worktree: "feat", Branch: "fix/login", Port: 8000, Command: "python3", Status: scan.StatusStarting, URL: "http://localhost:8000"},
+			{Worktree: "myapp", Branch: "main", Port: 3000, Command: "node", Status: scan.StatusHealthy, Code: 200, URL: "http://localhost:3000", Agent: "claude"},
+			{Worktree: "feat", Branch: "fix/login", Port: 8000, Command: "python3", Status: scan.StatusResponded, Code: 500, URL: "http://localhost:8000", Agent: "codex"},
 			{Worktree: "old", Branch: "refactor", Status: scan.StatusDown},
 		},
 	}
@@ -22,8 +22,8 @@ func TestMarkdownRunningServers(t *testing.T) {
 	out := Markdown(sample(), false)
 	for _, line := range []string{
 		"# myapp dev servers (2 running)",
-		"- main :3000 healthy http://localhost:3000 (node)",
-		"- fix/login :8000 starting http://localhost:8000 (python3)",
+		"- main :3000 healthy http://localhost:3000 (node) claude",
+		"- fix/login :8000 500 http://localhost:8000 (python3) codex", // non-2xx shows the code
 	} {
 		if !strings.Contains(out, line) {
 			t.Errorf("output missing %q\n---\n%s", line, out)

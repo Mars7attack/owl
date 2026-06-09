@@ -1,6 +1,9 @@
 package scan
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestAttributeLongestPrefix(t *testing.T) {
 	worktrees := []Worktree{
@@ -93,16 +96,29 @@ type fakeWts struct{ w []Worktree }
 
 func (f fakeWts) Worktrees(string) ([]Worktree, error) { return f.w, nil }
 
-type fakeHealth struct{ status Status }
+type fakeHealth struct {
+	status Status
+	code   int
+}
 
-func (f fakeHealth) Check(string) Status { return f.status }
+func (f fakeHealth) Check(string) (Status, int) { return f.status, f.code }
+
+type fakeUptimes struct{ m map[int]time.Duration }
+
+func (f fakeUptimes) Uptimes([]int) (map[int]time.Duration, error) { return f.m, nil }
+
+type fakeAgents struct{ procs []AgentProc }
+
+func (f fakeAgents) Agents() ([]AgentProc, error) { return f.procs, nil }
 
 func TestSnapshot(t *testing.T) {
 	s := &Scanner{
 		Ports:     fakePorts{ls: []Listener{{Port: 3000, PID: 1, Command: "node"}}},
-		Cwds:      fakeCwds{m: map[int]string{1: "/r/frontend"}},
+		Cwds:      fakeCwds{m: map[int]string{1: "/r/frontend", 7: "/r/sub"}},
 		Worktrees: fakeWts{w: []Worktree{{Path: "/r", Branch: "main"}}},
-		Health:    fakeHealth{status: StatusHealthy},
+		Health:    fakeHealth{status: StatusHealthy, code: 200},
+		Uptimes:   fakeUptimes{m: map[int]time.Duration{1: 2 * time.Hour}},
+		Agents:    fakeAgents{procs: []AgentProc{{PID: 7, Label: "claude"}}},
 	}
 
 	res, err := s.Snapshot("/r")
@@ -115,7 +131,14 @@ func TestSnapshot(t *testing.T) {
 	if len(res.Servers) != 1 {
 		t.Fatalf("want 1 server, got %d", len(res.Servers))
 	}
-	if res.Servers[0].Status != StatusHealthy {
-		t.Errorf("status = %q, want healthy (health check should run)", res.Servers[0].Status)
+	got := res.Servers[0]
+	if got.Status != StatusHealthy || got.Code != 200 {
+		t.Errorf("health not applied: status=%q code=%d", got.Status, got.Code)
+	}
+	if got.Uptime != 2*time.Hour {
+		t.Errorf("uptime not applied: %v", got.Uptime)
+	}
+	if got.Agent != "claude" {
+		t.Errorf("agent not applied: %q (agent process cwd /r/sub should tag worktree /r)", got.Agent)
 	}
 }

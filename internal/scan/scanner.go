@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Scanner joins four injected sources into a snapshot. The sources are
@@ -16,16 +17,21 @@ type Scanner struct {
 	Cwds      CwdResolver
 	Worktrees WorktreeLister
 	Health    HealthChecker
+	Uptimes   UptimeResolver
+	Agents    AgentLister
 }
 
 // New returns a Scanner wired to the default macOS/Linux implementations
-// (lsof for ports and cwd, git for worktrees, HTTP for health).
+// (lsof for ports and cwd, git for worktrees, HTTP for health, ps for uptime
+// and agent detection).
 func New() *Scanner {
 	return &Scanner{
 		Ports:     LsofPortLister{},
 		Cwds:      LsofCwdResolver{},
 		Worktrees: GitWorktreeLister{},
 		Health:    DefaultHealthChecker(),
+		Uptimes:   PsUptimeResolver{},
+		Agents:    PsAgentLister{},
 	}
 }
 
@@ -50,14 +56,27 @@ func (s *Scanner) Snapshot(repoDir string) (Result, error) {
 		return Result{}, fmt.Errorf("listing ports: %w", err)
 	}
 
-	// Resolve the cwd of every listening PID so we can attribute ports to
-	// worktrees. Failure here is non-fatal: unattributable ports are dropped.
-	cwds, err := s.Cwds.Cwds(uniquePIDs(listeners))
+	// Discover agent processes (best-effort) so we can tag worktrees.
+	agentProcs, _ := s.Agents.Agents()
+
+	// Resolve the cwd of every listening PID and every agent PID in one lsof
+	// call. Failure is non-fatal: unattributable ports/agents are dropped.
+	listenerPIDs := uniquePIDs(listeners)
+	cwds, err := s.Cwds.Cwds(union(listenerPIDs, agentPIDs(agentProcs)))
 	if err != nil {
 		cwds = map[int]string{}
 	}
 
 	servers := attribute(worktrees, listeners, cwds)
+
+	// Uptime (best-effort) for the listening servers.
+	if uptimes, err := s.Uptimes.Uptimes(listenerPIDs); err == nil {
+		setUptimes(servers, uptimes)
+	}
+
+	// Tag each server's worktree with the agent running in it.
+	setAgents(servers, assignAgents(worktrees, agentProcs, cwds))
+
 	s.checkHealth(servers)
 
 	// The main worktree is always the first entry of `git worktree list`.
@@ -85,7 +104,7 @@ const ephemeralPortMin = 49152
 func attribute(worktrees []Worktree, listeners []Listener, cwds map[int]string) []Server {
 	// Match longest paths first.
 	wts := append([]Worktree(nil), worktrees...)
-	sort.Slice(wts, func(i, j int) bool { return len(wts[i].Path) > len(wts[j].Path) })
+	sortByPathLenDesc(wts)
 
 	var servers []Server
 	seen := map[[2]int]bool{}      // dedup (pid, port): IPv4+IPv6 of one socket
@@ -176,7 +195,7 @@ func (s *Scanner) checkHealth(servers []Server) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			servers[i].Status = s.Health.Check(servers[i].URL)
+			servers[i].Status, servers[i].Code = s.Health.Check(servers[i].URL)
 		}(i)
 	}
 	wg.Wait()
@@ -192,4 +211,44 @@ func uniquePIDs(listeners []Listener) []int {
 		}
 	}
 	return pids
+}
+
+func sortByPathLenDesc(wts []Worktree) {
+	sort.Slice(wts, func(i, j int) bool { return len(wts[i].Path) > len(wts[j].Path) })
+}
+
+func union(a, b []int) []int {
+	seen := map[int]bool{}
+	out := make([]int, 0, len(a)+len(b))
+	for _, group := range [][]int{a, b} {
+		for _, x := range group {
+			if !seen[x] {
+				seen[x] = true
+				out = append(out, x)
+			}
+		}
+	}
+	return out
+}
+
+func agentPIDs(procs []AgentProc) []int {
+	pids := make([]int, len(procs))
+	for i, p := range procs {
+		pids[i] = p.PID
+	}
+	return pids
+}
+
+func setUptimes(servers []Server, uptimes map[int]time.Duration) {
+	for i := range servers {
+		if servers[i].PID != 0 {
+			servers[i].Uptime = uptimes[servers[i].PID]
+		}
+	}
+}
+
+func setAgents(servers []Server, agents map[string]string) {
+	for i := range servers {
+		servers[i].Agent = agents[servers[i].Path]
+	}
 }

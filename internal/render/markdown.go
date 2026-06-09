@@ -5,6 +5,7 @@ package render
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/originlabs/owl/internal/scan"
@@ -20,8 +21,8 @@ import (
 //
 //	# myapp dev servers (2 running)
 //
-//	- main :3000 healthy http://localhost:3000 (node)
-//	- fix/login :8000 starting http://localhost:8000 (python3.11)
+//	- main :3000 healthy http://localhost:3000 (node) claude
+//	- fix/login :8000 500 http://localhost:8000 (python3.11) codex
 //
 //	_3 worktrees idle (no server) — `owl ls -a` to list_
 func Markdown(r scan.Result, all bool) string {
@@ -50,16 +51,32 @@ func Markdown(r scan.Result, all bool) string {
 	for _, s := range r.Servers {
 		if s.Port == 0 {
 			if all {
-				fmt.Fprintf(&b, "- %s (down)\n", s.Branch)
+				fmt.Fprintf(&b, "- %s (down)%s\n", s.Branch, agentSuffix(s))
 			} else {
 				idle++
 			}
 			continue
 		}
-		fmt.Fprintf(&b, "- %s :%d %s %s (%s)\n", s.Branch, s.Port, s.Status, s.URL, s.Command)
+		fmt.Fprintf(&b, "- %s :%d %s %s (%s)%s\n", s.Branch, s.Port, statusText(s), s.URL, s.Command, agentSuffix(s))
 	}
 	if idle > 0 {
 		fmt.Fprintf(&b, "\n_%d worktrees idle (no server) — `owl ls -a` to list_\n", idle)
 	}
 	return b.String()
+}
+
+// statusText is the status word, or the actual HTTP code for a non-2xx
+// response (so "500" surfaces instead of a flat label).
+func statusText(s scan.Server) string {
+	if s.Status == scan.StatusResponded {
+		return strconv.Itoa(s.Code)
+	}
+	return string(s.Status)
+}
+
+func agentSuffix(s scan.Server) string {
+	if s.Agent == "" {
+		return ""
+	}
+	return " " + s.Agent
 }
