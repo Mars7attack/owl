@@ -2,27 +2,70 @@ package scan
 
 import "testing"
 
-// A small process forest:
+func TestParseTopMem(t *testing.T) {
+	// A trimmed `top -l 1 -stats pid,mem` capture: header block, the column
+	// header, then rows with mixed K/M/G units.
+	const fixture = `Processes: 437 total, 2 running
+PhysMem: 7608M used (1337M wired, 3006M compressor), 85M unused.
+
+PID    MEM
+69468  2132M
+68782  34M
+5264   8322K
+99572  1.5G
+garbage line
+`
+	mem := parseTopMem(fixture)
+
+	if mem[69468] != 2132*1024*1024 {
+		t.Errorf("mem[69468] = %d, want %d", mem[69468], 2132*1024*1024)
+	}
+	if mem[68782] != 34*1024*1024 {
+		t.Errorf("mem[68782] = %d, want %d", mem[68782], 34*1024*1024)
+	}
+	if mem[5264] != 8322*1024 {
+		t.Errorf("mem[5264] = %d, want %d", mem[5264], 8322*1024)
+	}
+	if mem[99572] != uint64(1.5*1024*1024*1024) {
+		t.Errorf("mem[99572] = %d, want %d", mem[99572], uint64(1.5*1024*1024*1024))
+	}
+}
+
+func TestParseTopSize(t *testing.T) {
+	cases := []struct {
+		in   string
+		want uint64
+	}{
+		{"2132M", 2132 * 1024 * 1024},
+		{"8322K", 8322 * 1024},
+		{"1.5G", uint64(1.5 * 1024 * 1024 * 1024)},
+		{"512B", 512},
+		{"0B", 0},
+		{"", 0},
+	}
+	for _, c := range cases {
+		if got := parseTopSize(c.in); got != c.want {
+			t.Errorf("parseTopSize(%q) = %d, want %d", c.in, got, c.want)
+		}
+	}
+}
+
+// A small process forest for the tree / subtree tests:
 //
-//	1 (init)
-//	└─ 100 next-server      (50 MB)
-//	   ├─ 101 worker        (30 MB)
-//	   └─ 102 worker        (40 MB)
-//	      └─ 103 grandchild (10 MB)
-//	200 python3 (standalone, 20 MB)
-const psTreeFixture = `  100     1  51200
-  101   100  30720
-  102   100  40960
-  103   102  10240
-  200     1  20480
+//	100 next-server
+//	├─ 101 worker
+//	└─ 102 worker
+//	   └─ 103 grandchild
+//	200 python3 (standalone)
+const psParentsFixture = `  100     1
+  101   100
+  102   100
+  103   102
+  200     1
 `
 
-func TestParseProcTree(t *testing.T) {
-	rss, children := parseProcTree(psTreeFixture)
-
-	if rss[100] != 51200*1024 {
-		t.Errorf("rss[100] = %d, want %d", rss[100], 51200*1024)
-	}
+func TestParseProcParents(t *testing.T) {
+	children := parseProcParents(psParentsFixture)
 	if got := children[100]; len(got) != 2 {
 		t.Errorf("children[100] = %v, want 2 entries", got)
 	}
@@ -31,30 +74,36 @@ func TestParseProcTree(t *testing.T) {
 	}
 }
 
-func TestSubtreeRSS(t *testing.T) {
-	rss, children := parseProcTree(psTreeFixture)
+func TestSubtreeMem(t *testing.T) {
+	children := parseProcParents(psParentsFixture)
+	mem := map[int]uint64{
+		100: 500 * 1024 * 1024,
+		101: 100 * 1024 * 1024,
+		102: 200 * 1024 * 1024,
+		103: 50 * 1024 * 1024,
+		200: 80 * 1024 * 1024,
+	}
 
-	// next-server subtree: 100 + 101 + 102 + 103 = 51200+30720+40960+10240 KB.
-	wantKB := uint64(51200 + 30720 + 40960 + 10240)
-	if got := subtreeRSS(100, rss, children); got != wantKB*1024 {
-		t.Errorf("subtreeRSS(100) = %d, want %d", got, wantKB*1024)
+	// next-server subtree: 100 + 101 + 102 + 103 = 850 MB.
+	if got := subtreeMem(100, mem, children); got != 850*1024*1024 {
+		t.Errorf("subtreeMem(100) = %d, want %d", got, 850*1024*1024)
 	}
 	// A leaf process is just itself.
-	if got := subtreeRSS(200, rss, children); got != 20480*1024 {
-		t.Errorf("subtreeRSS(200) = %d, want %d", got, 20480*1024)
+	if got := subtreeMem(200, mem, children); got != 80*1024*1024 {
+		t.Errorf("subtreeMem(200) = %d, want %d", got, 80*1024*1024)
 	}
 	// An unknown PID sums to nothing.
-	if got := subtreeRSS(999, rss, children); got != 0 {
-		t.Errorf("subtreeRSS(999) = %d, want 0", got)
+	if got := subtreeMem(999, mem, children); got != 0 {
+		t.Errorf("subtreeMem(999) = %d, want 0", got)
 	}
 }
 
-func TestSubtreeRSSHandlesCycle(t *testing.T) {
+func TestSubtreeMemHandlesCycle(t *testing.T) {
 	// Pathological: 1→2 and 2→1. The visited set must keep the walk finite.
-	rss := map[int]uint64{1: 1000, 2: 2000}
+	mem := map[int]uint64{1: 1000, 2: 2000}
 	children := map[int][]int{1: {2}, 2: {1}}
-	if got := subtreeRSS(1, rss, children); got != 3000 {
-		t.Errorf("subtreeRSS with cycle = %d, want 3000 (each counted once)", got)
+	if got := subtreeMem(1, mem, children); got != 3000 {
+		t.Errorf("subtreeMem with cycle = %d, want 3000 (each counted once)", got)
 	}
 }
 

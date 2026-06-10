@@ -43,7 +43,7 @@ type Server struct {
 	Code     int           // HTTP status code; 0 when down or no HTTP response
 	URL      string        // http://localhost:<port>; "" when down
 	Uptime   time.Duration // how long the process has been running; 0 if unknown/down
-	RAMBytes uint64        // resident memory of the listener PID + its descendants; 0 if unknown/down
+	RAMBytes uint64        // phys_footprint (Activity Monitor's "Memory") of the listener PID + its descendants; 0 if unknown/down
 	Agent    string        // coding agent active in this worktree: "claude", "codex", or ""
 }
 
