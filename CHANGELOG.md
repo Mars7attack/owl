@@ -8,6 +8,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Per-server RAM**: each dev server now shows its memory — a `RAM` column in
+  the TUI and a `ram_mb` field in `owl ls`. It is the **phys_footprint** (the
+  figure Activity Monitor's "Memory" column shows), summed over the listener PID
+  **and all its descendants**, because a dev server is a process tree (a Next /
+  Vite parent forks workers). Computed from one `top -l 1 -stats pid,mem` (the
+  footprints) joined with one `ps -axo pid=,ppid=` (the tree), so the cost is two
+  process reads regardless of how many servers are running.
+  - **Footprint, not RSS**: `ps` RSS collapses under memory pressure (compressed
+    pages leave the resident set), reading a 2 GB Next server as ~300 MB. The
+    footprint stays true — verified to match the `footprint` command to the MB.
 - **Agent integration** docs: how to make agents run `owl ls` before managing a
   dev server — a persistent line in `CLAUDE.md` / `AGENTS.md`, or an on-demand
   `/owl` slash command for Claude Code. Both state that `owl` is **monitor-only**
@@ -16,6 +26,8 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
   `run` subcommands or launching the TUI in a headless job.
 
 ### Changed
+- **The TUI `RAM` column replaces `URL`** (the board has a fixed width; RAM is
+  the more actionable value). `o` / `c` still open and copy the server's URL.
 - **`owl ls` now emits JSON** instead of the terse markdown list. The markdown
   rows were positional and unlabeled, which forced agents to guess each column;
   JSON names every field. It also adds the previously missing `worktree` and
