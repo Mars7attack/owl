@@ -21,7 +21,8 @@ func seededModel() model {
 				Worktree: "main", Path: "/r/main", Branch: "main",
 				Port: 3000, PID: 111, Command: "node",
 				Status: scan.StatusHealthy, Code: 200,
-				URL: "http://localhost:3000", Uptime: 72 * time.Minute, Agent: "claude",
+				URL: "http://localhost:3000", Uptime: 72 * time.Minute,
+				RAMBytes: 512 * 1024 * 1024, Agent: "claude",
 			},
 			{
 				Worktree: "checkout", Path: "/r/checkout", Branch: "fix/pay",
@@ -70,7 +71,8 @@ func TestViewRendersServers(t *testing.T) {
 		"starting",       // calm starting status
 		"healthy",        // calm healthy status
 		":3000",          // port
-		"localhost:5173", // url (scheme stripped)
+		"RAM",            // RAM column header
+		"512M",           // humanized per-server RAM
 		"claude",         // agent tag
 		"codex",          // agent tag
 		"1h12m",          // humanized uptime

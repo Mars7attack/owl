@@ -25,6 +25,7 @@ type serverJSON struct {
 	Status   string `json:"status"`
 	Code     int    `json:"code,omitempty"` // HTTP code, only for a 5xx "error"
 	Uptime   string `json:"uptime,omitempty"`
+	RAMMB    int    `json:"ram_mb,omitempty"` // listener PID + descendants, megabytes
 	Command  string `json:"command,omitempty"`
 	Agent    string `json:"agent,omitempty"` // "claude" / "codex"
 }
@@ -67,6 +68,7 @@ func JSON(r scan.Result, all bool) string {
 			Port:     s.Port,
 			Status:   statusLabel(s),
 			Uptime:   scan.HumanizeUptime(s.Uptime),
+			RAMMB:    int(s.RAMBytes / (1024 * 1024)),
 			Command:  s.Command,
 			Agent:    s.Agent,
 		}

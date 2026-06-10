@@ -30,7 +30,7 @@ import (
 const (
 	worktreeMax = 16
 	branchMax   = 16
-	urlWidth    = 22
+	ramWidth    = 7 // RAM cell width — fits "340M" / "1.2G"
 	pillWidth   = 11 // inner width of the status cell / pill, incl. glyph + label
 )
 
@@ -55,7 +55,7 @@ var (
 	wtStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("213"))            // pink (ports are bold pink for hierarchy)
 	branchStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("147"))            // soft violet
 	portStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("213")).Bold(true) // pink — the value you scan for most
-	urlStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("110"))
+	ramStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("208"))            // orange — echoes hoot
 	uptimeStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("108"))
 
 	// Per-status accent colors, used for the chip text, the dot+word status, and

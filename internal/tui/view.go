@@ -99,7 +99,7 @@ func (m model) rows(vis []scan.Server) string {
 		plain.Width(bW).Render("BRANCH") + " " +
 		plain.Width(6).Render("UPTIME") + " " +
 		plain.Width(6).Render("PORT") + " " +
-		plain.Width(urlWidth).Render("URL") + " AGENT"
+		plain.Width(ramWidth).Render("RAM") + " AGENT"
 	b.WriteString(headerStyle.Render(header) + "\n")
 
 	prevPath := ""
@@ -126,7 +126,7 @@ func (m model) rows(vis []scan.Server) string {
 			branchStyle.Render(pad(truncate(br, bW), bW)) + " " +
 			uptimeStyle.Render(pad(uptimeText(s.Uptime), 6)) + " " +
 			portStyle.Render(pad(fmt.Sprintf(":%d", s.Port), 6)) + " " +
-			urlStyle.Render(pad(truncate(shortURL(s.URL), urlWidth), urlWidth)) + " " +
+			ramStyle.Render(pad(ramText(s.RAMBytes), ramWidth)) + " " +
 			agentTag(s.Agent)
 
 		if selectedRow {
@@ -276,11 +276,13 @@ func worktreeBranchWidths(servers []scan.Server) (w, bw int) {
 	return min(w, worktreeMax), min(bw, branchMax)
 }
 
-// shortURL drops the http:// scheme so the URL column stays dense.
-func shortURL(url string) string {
-	url = strings.TrimPrefix(url, "http://")
-	url = strings.TrimPrefix(url, "https://")
-	return url
+// ramText is the row's RAM cell: the shared humanized form, or a dash when it
+// is unknown (so the column never goes blank in the dashboard).
+func ramText(bytes uint64) string {
+	if h := scan.HumanizeRAM(bytes); h != "" {
+		return h
+	}
+	return "—"
 }
 
 // uptimeText is the row's uptime cell: the shared humanized form, or a dash

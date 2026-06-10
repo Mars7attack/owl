@@ -43,6 +43,7 @@ type Server struct {
 	Code     int           // HTTP status code; 0 when down or no HTTP response
 	URL      string        // http://localhost:<port>; "" when down
 	Uptime   time.Duration // how long the process has been running; 0 if unknown/down
+	RAMBytes uint64        // resident memory of the listener PID + its descendants; 0 if unknown/down
 	Agent    string        // coding agent active in this worktree: "claude", "codex", or ""
 }
 
@@ -87,6 +88,14 @@ type HealthChecker interface {
 // Best-effort: a missing PID just leaves the uptime unknown.
 type UptimeResolver interface {
 	Uptimes(pids []int) (map[int]time.Duration, error)
+}
+
+// RAMResolver maps each given PID to the resident memory of that process plus
+// all of its descendants, in bytes — a dev server is a process tree (a Next or
+// Vite parent forks workers), so the honest figure is the whole subtree.
+// Best-effort: a missing PID just leaves the RAM unknown.
+type RAMResolver interface {
+	RAM(pids []int) (map[int]uint64, error)
 }
 
 // AgentProc is a running coding-agent process (Claude Code or Codex).

@@ -18,6 +18,7 @@ type Scanner struct {
 	Worktrees WorktreeLister
 	Health    HealthChecker
 	Uptimes   UptimeResolver
+	RAM       RAMResolver
 	Agents    AgentLister
 }
 
@@ -31,6 +32,7 @@ func New() *Scanner {
 		Worktrees: GitWorktreeLister{},
 		Health:    DefaultHealthChecker(),
 		Uptimes:   PsUptimeResolver{},
+		RAM:       PsRAMResolver{},
 		Agents:    PsAgentLister{},
 	}
 }
@@ -72,6 +74,14 @@ func (s *Scanner) Snapshot(repoDir string) (Result, error) {
 	// Uptime (best-effort) for the listening servers.
 	if uptimes, err := s.Uptimes.Uptimes(listenerPIDs); err == nil {
 		setUptimes(servers, uptimes)
+	}
+
+	// Per-server RAM (best-effort): the listener PID's subtree. Guarded so a
+	// Scanner built without a RAM resolver (e.g. in tests) simply omits it.
+	if s.RAM != nil {
+		if ram, err := s.RAM.RAM(listenerPIDs); err == nil {
+			setRAM(servers, ram)
+		}
 	}
 
 	// Tag each server's worktree with the agent running in it.
@@ -243,6 +253,14 @@ func setUptimes(servers []Server, uptimes map[int]time.Duration) {
 	for i := range servers {
 		if servers[i].PID != 0 {
 			servers[i].Uptime = uptimes[servers[i].PID]
+		}
+	}
+}
+
+func setRAM(servers []Server, ram map[int]uint64) {
+	for i := range servers {
+		if servers[i].PID != 0 {
+			servers[i].RAMBytes = ram[servers[i].PID]
 		}
 	}
 }
