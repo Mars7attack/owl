@@ -37,20 +37,28 @@ func New() *Scanner {
 	}
 }
 
-// Result is one scan: the repository name plus the dev servers found across
-// its worktrees.
+// Result is one scan: the repository/workspace name plus the dev servers found
+// across its worktrees.
 type Result struct {
-	Repo    string // basename of the main worktree
-	Servers []Server
+	Repo     string   // basename of the main worktree, or a workspace label for multi-repo scans
+	Projects []string // project names in this result; length > 1 means workspace mode
+	Servers  []Server
 }
 
 // Snapshot returns the current dev servers for the repository containing
 // repoDir, sorted by worktree path then port. Worktrees with no listening
 // server appear once with StatusDown.
 func (s *Scanner) Snapshot(repoDir string) (Result, error) {
-	worktrees, err := s.Worktrees.Worktrees(repoDir)
+	return s.SnapshotMany([]string{repoDir})
+}
+
+// SnapshotMany returns the current dev servers across multiple repositories.
+// The expensive process scans (ports, cwd, uptime, RAM, agents) are still done
+// once; only git worktree discovery runs per requested repository.
+func (s *Scanner) SnapshotMany(repoDirs []string) (Result, error) {
+	worktrees, projects, err := s.listWorkspaceWorktrees(repoDirs)
 	if err != nil {
-		return Result{}, fmt.Errorf("listing worktrees: %w", err)
+		return Result{}, err
 	}
 
 	listeners, err := s.Ports.Listeners()
@@ -89,12 +97,53 @@ func (s *Scanner) Snapshot(repoDir string) (Result, error) {
 
 	s.checkHealth(servers)
 
-	// The main worktree is always the first entry of `git worktree list`.
 	repo := ""
-	if len(worktrees) > 0 {
-		repo = filepath.Base(worktrees[0].Path)
+	switch len(projects) {
+	case 0:
+	case 1:
+		repo = projects[0]
+	default:
+		repo = fmt.Sprintf("%d projects", len(projects))
 	}
-	return Result{Repo: repo, Servers: servers}, nil
+	return Result{Repo: repo, Projects: projects, Servers: servers}, nil
+}
+
+func (s *Scanner) listWorkspaceWorktrees(repoDirs []string) ([]Worktree, []string, error) {
+	if len(repoDirs) == 0 {
+		repoDirs = []string{"."}
+	}
+
+	var all []Worktree
+	var projects []string
+	seenRepos := map[string]bool{}
+
+	for _, repoDir := range repoDirs {
+		worktrees, err := s.Worktrees.Worktrees(repoDir)
+		if err != nil {
+			return nil, nil, fmt.Errorf("listing worktrees for %s: %w", repoDir, err)
+		}
+		if len(worktrees) == 0 {
+			continue
+		}
+
+		// The main worktree is always the first entry of `git worktree list`;
+		// use it as the repository identity so repeated -C values dedupe.
+		mainPath := filepath.Clean(worktrees[0].Path)
+		if seenRepos[mainPath] {
+			continue
+		}
+		seenRepos[mainPath] = true
+
+		project := filepath.Base(mainPath)
+		projects = append(projects, project)
+		for i := range worktrees {
+			worktrees[i].Project = project
+		}
+		all = append(all, worktrees...)
+	}
+
+	sort.Strings(projects)
+	return all, projects, nil
 }
 
 // ephemeralPortMin is the start of the IANA dynamic/ephemeral port range. The
@@ -141,6 +190,7 @@ func attribute(worktrees []Worktree, listeners []Listener, cwds map[int]string) 
 
 		hasServer[wt.Path] = true
 		servers = append(servers, Server{
+			Project:  wt.Project,
 			Worktree: filepath.Base(wt.Path),
 			Path:     wt.Path,
 			Branch:   wt.Branch,
@@ -158,6 +208,7 @@ func attribute(worktrees []Worktree, listeners []Listener, cwds map[int]string) 
 			continue
 		}
 		servers = append(servers, Server{
+			Project:  wt.Project,
 			Worktree: filepath.Base(wt.Path),
 			Path:     wt.Path,
 			Branch:   wt.Branch,

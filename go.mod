@@ -1,4 +1,4 @@
-module github.com/originlabs/owl
+module github.com/Mars7attack/owl
 
 go 1.24.0
 

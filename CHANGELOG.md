@@ -8,6 +8,11 @@ and the project aims to follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Workspace mode**: repeat `-C` to monitor several repos in one TUI/JSON
+  snapshot (`owl -C repo-a -C repo-b`), or save named workspaces with
+  `owl workspace save/list/show/rm` and run them via `owl -w <name>` /
+  `owl ls -w <name>`. Workspace scans keep one shared process pass (`lsof`,
+  `ps`, health/RAM) and add project context in the TUI and JSON.
 - **Per-server RAM**: each dev server now shows its memory — a `RAM` column in
   the TUI and a `ram_mb` field in `owl ls`. It is the **phys_footprint** (the
   figure Activity Monitor's "Memory" column shows), summed over the listener PID

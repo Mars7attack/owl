@@ -7,7 +7,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/originlabs/owl/internal/scan"
+	"github.com/Mars7attack/owl/internal/scan"
 )
 
 // View draws the cockpit: a summary chip bar, a thin rule, the dense server
@@ -49,6 +49,9 @@ func (m model) chipBar(vis []scan.Server, idle int) string {
 	up, starting, errs := tallies(vis)
 
 	repo := m.result.Repo
+	if m.scope != "" {
+		repo = m.scope
+	}
 	if repo == "" {
 		repo = "—"
 	}
@@ -90,12 +93,16 @@ func (m model) chipBar(vis []scan.Server, idle int) string {
 // (e.g. a front- and back-end) are grouped: only the first row repeats the
 // worktree + branch, the rest indent under it.
 func (m model) rows(vis []scan.Server) string {
-	wW, bW := worktreeBranchWidths(vis)
+	showProject := len(m.result.Projects) > 1 || showsProjectColumn(vis)
+	pW, wW, bW := columnWidths(vis)
 
 	var b strings.Builder
 	header := "  " +
-		plain.Width(pillWidth).Render("STATUS") + "  " +
-		plain.Width(wW).Render("WORKTREE") + " " +
+		plain.Width(pillWidth).Render("STATUS") + "  "
+	if showProject {
+		header += plain.Width(pW).Render("PROJECT") + " "
+	}
+	header += plain.Width(wW).Render("WORKTREE") + " " +
 		plain.Width(bW).Render("BRANCH") + " " +
 		plain.Width(6).Render("UPTIME") + " " +
 		plain.Width(6).Render("PORT") + " " +
@@ -115,14 +122,17 @@ func (m model) rows(vis []scan.Server) string {
 			gutter = lipgloss.NewStyle().Foreground(statusColor(s)).Render("▏ ")
 		}
 
-		wt, br := s.Worktree, s.Branch
+		pr, wt, br := s.Project, s.Worktree, s.Branch
 		if s.Path == prevPath { // continuation row for the same worktree
-			wt, br = "", "↳"
+			pr, wt, br = "", "", "↳"
 		}
 		prevPath = s.Path
 
-		body := statusCell(s) + "  " +
-			wtStyle.Render(pad(truncate(wt, wW), wW)) + " " +
+		body := statusCell(s) + "  "
+		if showProject {
+			body += projectStyle.Render(pad(truncate(pr, pW), pW)) + " "
+		}
+		body += wtStyle.Render(pad(truncate(wt, wW), wW)) + " " +
 			branchStyle.Render(pad(truncate(br, bW), bW)) + " " +
 			uptimeStyle.Render(pad(uptimeText(s.Uptime), 6)) + " " +
 			portStyle.Render(pad(fmt.Sprintf(":%d", s.Port), 6)) + " " +
@@ -263,17 +273,34 @@ func tallies(vis []scan.Server) (up, starting, errs int) {
 	return up, starting, errs
 }
 
-func worktreeBranchWidths(servers []scan.Server) (w, bw int) {
-	w, bw = len("WORKTREE"), len("BRANCH")
+func showsProjectColumn(servers []scan.Server) bool {
+	seen := map[string]bool{}
 	for _, s := range servers {
-		if l := len([]rune(s.Worktree)); l > w {
-			w = l
+		if s.Project == "" {
+			continue
+		}
+		seen[s.Project] = true
+		if len(seen) > 1 {
+			return true
+		}
+	}
+	return false
+}
+
+func columnWidths(servers []scan.Server) (pw, ww, bw int) {
+	pw, ww, bw = len("PROJECT"), len("WORKTREE"), len("BRANCH")
+	for _, s := range servers {
+		if l := len([]rune(s.Project)); l > pw {
+			pw = l
+		}
+		if l := len([]rune(s.Worktree)); l > ww {
+			ww = l
 		}
 		if l := len([]rune(s.Branch)); l > bw {
 			bw = l
 		}
 	}
-	return min(w, worktreeMax), min(bw, branchMax)
+	return min(pw, worktreeMax), min(ww, worktreeMax), min(bw, branchMax)
 }
 
 // ramText is the row's RAM cell: the shared humanized form, or a dash when it

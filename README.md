@@ -33,8 +33,9 @@ Requires Go 1.24+ and `lsof` (preinstalled on macOS; `apt install lsof` on Linux
 
 ```sh
 go build -o owl ./cmd/owl      # build a local ./owl binary
+go install ./cmd/owl           # install this checkout onto your PATH
 # or install onto your PATH:
-go install github.com/originlabs/owl/cmd/owl@latest
+go install github.com/Mars7attack/owl/cmd/owl@latest
 ```
 
 ## Usage
@@ -46,6 +47,27 @@ owl                 # live TUI dashboard — keep it in a corner of your screen
 owl -i 1s           # refresh faster
 owl -C ~/code/app   # point it at another repo
 ```
+
+Monitor several projects in one dashboard by repeating `-C`:
+
+```sh
+owl -C ~/code/api -C ~/code/web
+owl ls -C ~/code/api -C ~/code/web
+```
+
+Save a workspace when you use the same set often:
+
+```sh
+owl workspace save daily ~/code/api ~/code/web
+owl -w daily        # live TUI for the saved workspace
+owl ls -w daily     # one-shot JSON snapshot for agents/scripts
+
+owl workspace list
+owl workspace show daily
+owl workspace rm daily
+```
+
+Saved workspaces live in `~/.config/owl/workspaces.json`.
 
 TUI keys: `↑/↓` move · `o` open in browser · `c` copy URL · `k` kill (with confirm) · `r` refresh · `q` quit.
 
@@ -76,6 +98,21 @@ for a 5xx. `agent` (`claude` / `codex`) appears only when a session is running
 in that worktree. Zero-valued fields are omitted. With `-a`, idle worktrees are
 added as `{…,"status":"down"}` entries and the `idle` count is dropped.
 
+Workspace snapshots include project context:
+
+```json
+{
+  "repo": "2 projects",
+  "projects": ["api","web"],
+  "up": 2,
+  "idle": 4,
+  "servers": [
+    {"project":"api","worktree":"main","branch":"main","port":8000,"status":"healthy","command":"go"},
+    {"project":"web","worktree":"checkout","branch":"fix/pay","port":3000,"status":"healthy","command":"node"}
+  ]
+}
+```
+
 ### Letting agents use it
 
 The point of `owl ls` is for agents to call it before they touch a port. Wire it
@@ -96,7 +133,7 @@ own command (`owl ls` is the only non-interactive subcommand).
 One scan joins two sources:
 
 1. **Listening ports** — `lsof` enumerates listening TCP sockets (`port`, `pid`, `command`).
-2. **Worktrees** — `git worktree list` enumerates the repo's worktrees.
+2. **Worktrees** — `git worktree list` enumerates the repo's worktrees. In workspace mode, this runs once per requested repo, then the process scans are shared across the whole workspace.
 
 Each listening process is mapped to its working directory (also via `lsof`) and
 attributed to the worktree whose path is the **longest prefix** of that directory.
@@ -129,6 +166,7 @@ One core, two façades, no daemon:
 internal/scan     the scan: lsof ports + git worktrees + ps (uptime, agents), joined; HTTP health (the tested core)
 internal/render   the `owl ls` JSON output
 internal/tui      the live dashboard (Bubble Tea)
+internal/workspace saved workspace config
 cmd/owl           flag parsing + dispatch
 ```
 

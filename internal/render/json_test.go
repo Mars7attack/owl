@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/originlabs/owl/internal/scan"
+	"github.com/Mars7attack/owl/internal/scan"
 )
 
 func sample() scan.Result {
@@ -110,5 +110,25 @@ func TestJSONEmpty(t *testing.T) {
 	top, servers := decode(t, out)
 	if top["up"].(float64) != 0 || len(servers) != 0 {
 		t.Errorf("empty result should report up=0 and no servers:\n%s", out)
+	}
+}
+
+func TestJSONWorkspaceIncludesProjects(t *testing.T) {
+	out := JSON(scan.Result{
+		Repo:     "2 projects",
+		Projects: []string{"api", "web"},
+		Servers: []scan.Server{
+			{Project: "api", Worktree: "main", Branch: "main", Port: 8000, Command: "go", Status: scan.StatusHealthy},
+			{Project: "web", Worktree: "main", Branch: "main", Port: 3000, Command: "node", Status: scan.StatusHealthy},
+		},
+	}, false)
+	top, servers := decode(t, out)
+
+	projects, ok := top["projects"].([]any)
+	if !ok || len(projects) != 2 {
+		t.Fatalf("projects missing from workspace JSON:\n%s", out)
+	}
+	if servers[0]["project"] != "api" || servers[1]["project"] != "web" {
+		t.Errorf("server project fields missing: %+v", servers)
 	}
 }

@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/originlabs/owl/internal/scan"
+	"github.com/Mars7attack/owl/internal/scan"
 )
 
 // seededModel builds a model with a fixed snapshot, bypassing the real Scanner
 // so View() can be exercised without any processes or git repo.
 func seededModel() model {
-	m := newModel(nil, "/tmp/repo", 2*time.Second)
+	m := newModel(nil, []string{"/tmp/repo"}, "", 2*time.Second)
 	m.width = 100
 	m.updated = time.Unix(1_700_000_000, 0)
 	m.result = scan.Result{
@@ -62,23 +62,23 @@ func TestViewRendersServers(t *testing.T) {
 	wants := []string{
 		"OWL",
 		"purple_owl",
-		"UP",             // chip bar count
-		"ERR",            // 5xx error chip + pill
-		"idle",           // idle worktree summarized
-		"main",           // worktree
-		"fix/pay",        // branch
-		"500",            // the 5xx code is shown
-		"starting",       // calm starting status
-		"healthy",        // calm healthy status
-		":3000",          // port
-		"RAM",            // RAM column header
-		"512M",           // humanized per-server RAM
-		"claude",         // agent tag
-		"codex",          // agent tag
-		"1h12m",          // humanized uptime
-		"45s",            // humanized uptime
-		"kill",           // footer hint
-		"quit",           // footer hint
+		"UP",       // chip bar count
+		"ERR",      // 5xx error chip + pill
+		"idle",     // idle worktree summarized
+		"main",     // worktree
+		"fix/pay",  // branch
+		"500",      // the 5xx code is shown
+		"starting", // calm starting status
+		"healthy",  // calm healthy status
+		":3000",    // port
+		"RAM",      // RAM column header
+		"512M",     // humanized per-server RAM
+		"claude",   // agent tag
+		"codex",    // agent tag
+		"1h12m",    // humanized uptime
+		"45s",      // humanized uptime
+		"kill",     // footer hint
+		"quit",     // footer hint
 	}
 	for _, w := range wants {
 		if !strings.Contains(out, w) {
@@ -111,8 +111,29 @@ func TestViewSelectionMoves(t *testing.T) {
 	}
 }
 
+func TestViewWorkspaceColumn(t *testing.T) {
+	m := newModel(nil, []string{"/apps/api", "/apps/web"}, "daily", 2*time.Second)
+	m.width = 120
+	m.updated = time.Unix(1_700_000_000, 0)
+	m.result = scan.Result{
+		Repo:     "2 projects",
+		Projects: []string{"api", "web"},
+		Servers: []scan.Server{
+			{Project: "api", Worktree: "main", Path: "/apps/api", Branch: "main", Port: 8000, Status: scan.StatusHealthy},
+			{Project: "web", Worktree: "main", Path: "/apps/web", Branch: "main", Port: 3000, Status: scan.StatusHealthy},
+		},
+	}
+
+	out := m.View()
+	for _, want := range []string{"daily", "PROJECT", "api", "web", ":8000", ":3000"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("workspace View() missing %q\n---\n%s", want, out)
+		}
+	}
+}
+
 func TestViewEmptyAndQuit(t *testing.T) {
-	m := newModel(nil, "/tmp/repo", time.Second)
+	m := newModel(nil, []string{"/tmp/repo"}, "", time.Second)
 	m.width = 100
 	m.updated = time.Unix(1_700_000_000, 0)
 

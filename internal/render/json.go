@@ -12,13 +12,14 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/originlabs/owl/internal/scan"
+	"github.com/Mars7attack/owl/internal/scan"
 )
 
 // serverJSON is one server in the output. Zero-valued fields are omitted, so a
 // down worktree is just {worktree, branch, status} and a healthy server with
 // no agent drops the agent key entirely.
 type serverJSON struct {
+	Project  string `json:"project,omitempty"`
 	Worktree string `json:"worktree"`
 	Branch   string `json:"branch"`
 	Port     int    `json:"port,omitempty"`
@@ -63,6 +64,7 @@ func JSON(r scan.Result, all bool) string {
 		}
 
 		sj := serverJSON{
+			Project:  projectField(s, r),
 			Worktree: s.Worktree,
 			Branch:   s.Branch,
 			Port:     s.Port,
@@ -85,6 +87,10 @@ func JSON(r scan.Result, all bool) string {
 	var b strings.Builder
 	b.WriteString("{\n")
 	fmt.Fprintf(&b, "  \"repo\": %s,\n", repoKey)
+	if len(r.Projects) > 1 {
+		projects, _ := json.Marshal(r.Projects)
+		fmt.Fprintf(&b, "  \"projects\": %s,\n", projects)
+	}
 	fmt.Fprintf(&b, "  \"up\": %d,\n", up)
 	if !all {
 		fmt.Fprintf(&b, "  \"idle\": %d,\n", idle)
@@ -98,6 +104,13 @@ func JSON(r scan.Result, all bool) string {
 	}
 	b.WriteString("}\n")
 	return b.String()
+}
+
+func projectField(s scan.Server, r scan.Result) string {
+	if len(r.Projects) <= 1 {
+		return ""
+	}
+	return s.Project
 }
 
 // statusLabel maps the internal status to the agent-facing word. The internal

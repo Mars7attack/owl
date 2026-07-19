@@ -21,7 +21,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/originlabs/owl/internal/scan"
+	"github.com/Mars7attack/owl/internal/scan"
 )
 
 // Column budgets. Widths are clamped so the board stays tidy even when a
@@ -30,7 +30,7 @@ import (
 const (
 	worktreeMax = 16
 	branchMax   = 16
-	ramWidth    = 7 // RAM cell width — fits "340M" / "1.2G"
+	ramWidth    = 7  // RAM cell width — fits "340M" / "1.2G"
 	pillWidth   = 11 // inner width of the status cell / pill, incl. glyph + label
 )
 
@@ -51,12 +51,13 @@ var (
 	flashStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("213"))
 
 	// Row content.
-	headerStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Bold(true)
-	wtStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("213"))            // pink (ports are bold pink for hierarchy)
-	branchStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("147"))            // soft violet
-	portStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("213")).Bold(true) // pink — the value you scan for most
-	ramStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("208"))            // orange — echoes hoot
-	uptimeStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("108"))
+	headerStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("244")).Bold(true)
+	projectStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("117")).Bold(true)
+	wtStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("213"))            // pink (ports are bold pink for hierarchy)
+	branchStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("147"))            // soft violet
+	portStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("213")).Bold(true) // pink — the value you scan for most
+	ramStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("208"))            // orange — echoes hoot
+	uptimeStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("108"))
 
 	// Per-status accent colors, used for the chip text, the dot+word status, and
 	// the row gutter.
@@ -77,8 +78,8 @@ var (
 )
 
 // Run starts the dashboard and blocks until the user quits.
-func Run(scanner *scan.Scanner, repoDir string, interval time.Duration) error {
-	m := newModel(scanner, repoDir, interval)
+func Run(scanner *scan.Scanner, repoDirs []string, scope string, interval time.Duration) error {
+	m := newModel(scanner, repoDirs, scope, interval)
 	_, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 	return err
 }
@@ -90,7 +91,8 @@ type killTarget struct {
 
 type model struct {
 	scanner  *scan.Scanner
-	repoDir  string
+	repoDirs []string
+	scope    string
 	interval time.Duration
 
 	result      scan.Result
@@ -104,10 +106,11 @@ type model struct {
 }
 
 // newModel seeds sane defaults; width is filled in by the first WindowSizeMsg.
-func newModel(scanner *scan.Scanner, repoDir string, interval time.Duration) model {
+func newModel(scanner *scan.Scanner, repoDirs []string, scope string, interval time.Duration) model {
 	return model{
 		scanner:  scanner,
-		repoDir:  repoDir,
+		repoDirs: repoDirs,
+		scope:    scope,
 		interval: interval,
 		width:    100, // assume ~100 cols until the terminal tells us otherwise
 	}
@@ -131,7 +134,7 @@ func (m model) Init() tea.Cmd {
 
 func (m model) scanCmd() tea.Cmd {
 	return func() tea.Msg {
-		res, err := m.scanner.Snapshot(m.repoDir)
+		res, err := m.scanner.SnapshotMany(m.repoDirs)
 		return resultMsg{res: res, err: err}
 	}
 }

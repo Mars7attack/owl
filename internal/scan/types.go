@@ -33,6 +33,7 @@ const (
 // down). A single worktree can produce several Server rows (e.g. a frontend on
 // :3000 and a backend on :8000).
 type Server struct {
+	Project  string        // repository/project display name; empty for legacy single-repo snapshots
 	Worktree string        // display name (basename of the worktree directory)
 	Path     string        // absolute worktree path
 	Branch   string        // e.g. "main", "fix/login", "(detached a1b2c3d)"
@@ -56,8 +57,9 @@ type Listener struct {
 
 // Worktree is one entry of `git worktree list`.
 type Worktree struct {
-	Path   string
-	Branch string
+	Project string // repository/project display name; filled by Scanner
+	Path    string
+	Branch  string
 }
 
 // PortLister enumerates processes listening on local TCP ports.

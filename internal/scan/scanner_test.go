@@ -142,3 +142,48 @@ func TestSnapshot(t *testing.T) {
 		t.Errorf("agent not applied: %q (agent process cwd /r/sub should tag worktree /r)", got.Agent)
 	}
 }
+
+type fakeWtsByDir struct{ m map[string][]Worktree }
+
+func (f fakeWtsByDir) Worktrees(dir string) ([]Worktree, error) { return f.m[dir], nil }
+
+func TestSnapshotMany(t *testing.T) {
+	s := &Scanner{
+		Ports: fakePorts{ls: []Listener{
+			{Port: 3000, PID: 1, Command: "node"},
+			{Port: 8000, PID: 2, Command: "python3"},
+		}},
+		Cwds: fakeCwds{m: map[int]string{
+			1: "/apps/a/frontend",
+			2: "/apps/b/api",
+		}},
+		Worktrees: fakeWtsByDir{m: map[string][]Worktree{
+			"/apps/a": {{Path: "/apps/a", Branch: "main"}},
+			"/apps/b": {{Path: "/apps/b", Branch: "main"}},
+		}},
+		Health:  fakeHealth{status: StatusHealthy, code: 200},
+		Uptimes: fakeUptimes{m: map[int]time.Duration{}},
+		Agents:  fakeAgents{},
+	}
+
+	res, err := s.SnapshotMany([]string{"/apps/a", "/apps/b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Repo != "2 projects" {
+		t.Errorf("repo label = %q, want 2 projects", res.Repo)
+	}
+	if len(res.Projects) != 2 || res.Projects[0] != "a" || res.Projects[1] != "b" {
+		t.Errorf("projects = %+v, want [a b]", res.Projects)
+	}
+	if len(res.Servers) != 2 {
+		t.Fatalf("want 2 servers, got %+v", res.Servers)
+	}
+	byPort := map[int]Server{}
+	for _, srv := range res.Servers {
+		byPort[srv.Port] = srv
+	}
+	if byPort[3000].Project != "a" || byPort[8000].Project != "b" {
+		t.Errorf("project attribution failed: %+v", res.Servers)
+	}
+}
